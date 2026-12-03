@@ -114,7 +114,7 @@ public final class NetworkAccess {
         return this.sendPayload != null || this.rawPayload != null;
     }
 
-    /** 通过 CE 当前版本的原生入口发送自定义频道负载。 */
+    /** 发送并立即刷新自定义频道负载。缺少 CE 入口时使用等价的原版封包。 */
     public void sendCustomPayload(Player player, NamespacedKey id, byte[] bytes) {
         if (this.sendPayload != null) {
             this.sendPayload.call(requireUser(this.manager.call(), player), this.bindings.ceKey(id), bytes.clone());
@@ -123,7 +123,7 @@ public final class NetworkAccess {
         if (this.rawPayload == null) {
             throw new UnsupportedOperationException("当前 CE 和服务端缺少自定义负载发送入口");
         }
-        send(player, this.rawPayload.create(id, bytes.clone()), false, null);
+        send(player, this.rawPayload.create(id, bytes.clone()), true, null);
     }
 
     /** 回调运行在 Netty 线程。需要操作 Bukkit 世界时请转交给所属线程。 */
