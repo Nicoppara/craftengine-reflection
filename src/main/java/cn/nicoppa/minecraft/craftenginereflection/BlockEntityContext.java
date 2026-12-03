@@ -10,9 +10,11 @@ public interface BlockEntityContext {
 
     int z();
 
-    /** 返回实体所在的方块。CE 尚未附加世界时返回 null。 */
+    // 返回实体所在的方块
+    // CE 尚未附加世界时返回 null
     @Nullable Block block();
 
-    /** 将 CE 区块标记为待保存。请在方块所属线程调用。 */
+    // 将 CE 区块标记为待保存
+    // 请在方块所属线程调用
     boolean markDirty();
 }

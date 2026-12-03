@@ -18,12 +18,9 @@ public final class CraftEngineReflection {
         this.bindings = new Bindings(this.members);
     }
 
-    /**
-     * 使用服务端加载的 CE 插件绑定 API。宿主需声明对 CraftEngine 的插件依赖。
-     *
-     * @throws IllegalArgumentException 传入的插件不是 CraftEngine
-     * @throws IllegalStateException 当前 CE 的物品构建接口无法绑定
-     */
+    // 使用服务端加载的 CE 插件绑定 API，宿主需要声明对 CraftEngine 的插件依赖
+    // 插件名称与 CraftEngine 不符时抛出 IllegalArgumentException
+    // 物品构建接口无法绑定时抛出 IllegalStateException
     public static CraftEngineReflection connect(Plugin craftEngine) {
         Objects.requireNonNull(craftEngine, "craftEngine");
         if (!"CraftEngine".equals(craftEngine.getName())) {

@@ -8,7 +8,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Objects;
 
-/** 使用当前 CE 插件的类加载器绑定类和公开成员。 */
+// 使用当前 CE 插件的类加载器绑定类和成员
 public final class CraftEngineMembers {
     static final String ROOT = "net.momirealms.craftengine.";
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.publicLookup();
@@ -19,7 +19,7 @@ public final class CraftEngineMembers {
         this.loader = loader;
     }
 
-    /** 接受 CE 包内的相对类名或完整的 JVM 类名。 */
+    // 接受 CE 包内的相对类名或完整的 JVM 类名
     public Class<?> type(String name) throws ClassNotFoundException {
         Objects.requireNonNull(name, "name");
         String binaryName = name.startsWith("core.") || name.startsWith("bukkit.")
@@ -57,7 +57,7 @@ public final class CraftEngineMembers {
         return withLookup(owner, lookup -> lookup.findStaticSetter(owner, name, type));
     }
 
-    /** 运行时模块允许访问时，返回用于查找声明成员的 Lookup。 */
+    // 运行时模块允许访问时，返回用于查找声明成员的 Lookup
     public MethodHandles.Lookup declaredLookup(Class<?> owner) throws IllegalAccessException {
         return privateLookup(owner);
     }
@@ -101,7 +101,8 @@ public final class CraftEngineMembers {
         MethodHandle find(MethodHandles.Lookup lookup) throws ReflectiveOperationException;
     }
 
-    /** 实现运行时接口。默认方法也交给调用处理器。 */
+    // 实现运行时接口
+    // 默认方法也交给调用处理器
     public <T> T interfaceProxy(Class<T> type, InvocationHandler handler) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }

@@ -35,7 +35,8 @@ public final class ResourceAccess {
         return this.acquire != null;
     }
 
-    /** CE 正忙时返回 null。取得租约后由调用方关闭。 */
+    // CE 正忙时返回 null
+    // 取得租约后由调用方关闭
     public @Nullable AutoCloseable tryAcquire() {
         if (!supportsLease()) {
             throw new UnsupportedOperationException("当前 CE 不提供资源操作租约");
@@ -54,7 +55,7 @@ public final class ResourceAccess {
         return this.parseCompound != null;
     }
 
-    /** 将 SNBT 解析为当前 CE 的复合标签，可传入已绑定的 CE 成员。 */
+    // 将 SNBT 解析为当前 CE 的复合标签，可传入已绑定的 CE 成员
     public Object parseCompound(String snbt) {
         Objects.requireNonNull(snbt, "snbt");
         if (!supportsSnbt()) {

@@ -18,7 +18,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
-/** 通过 CE 连接查询协议并发送封包，也可以观察或拦截通过该连接的原生封包。 */
+// 使用 CE 连接查询协议、发送封包和拦截原生封包
 public final class NetworkAccess {
     private static final Logger LOGGER = Logger.getLogger(NetworkAccess.class.getName());
 
@@ -66,17 +66,19 @@ public final class NetworkAccess {
 
     @FunctionalInterface
     public interface Interceptor {
-        /** 返回原封包、替代封包或 null。null 表示取消转发。 */
+        // 返回原封包、替代封包或 null
+        // null 表示取消转发
         @Nullable Object intercept(Packet packet);
     }
 
     public interface Subscription extends AutoCloseable {
-        /** 在连接的 Netty 线程移除回调。 */
+        // 在连接的 Netty 线程移除回调
         @Override
         void close();
     }
 
-    /** 当 CE 已为此玩家建立连接时返回协议与双向协议状态。 */
+    // 读取 CE 连接的协议和收发状态
+    // CE 连接或协议对象尚未初始化时返回 null
     public @Nullable Protocol protocol(Player player) {
         Object user = this.user.call(this.manager.call(), Objects.requireNonNull(player, "player"));
         if (user == null) {
@@ -98,13 +100,14 @@ public final class NetworkAccess {
                 ((Enum<?>) this.decoderState.call(user)).name(), ((Enum<?>) this.encoderState.call(user)).name());
     }
 
-    /** 发送原生封包。回调及 flush 语义由当前 CE 提供。 */
+    // 发送原生封包
+    // flush 控制是否立即刷新，afterSend 的调用时机遵循当前 CE
     public void send(Player player, Object packet, boolean flush, @Nullable Runnable afterSend) {
         Object manager = this.manager.call();
         this.send.call(manager, requireUser(manager, player), Objects.requireNonNull(packet, "packet"), flush, afterSend);
     }
 
-    /** 通过同一个 CE 连接按列表顺序发送原生封包。 */
+    // 通过同一个 CE 连接按列表顺序发送原生封包
     public void sendAll(Player player, List<?> packets, boolean flush, @Nullable Runnable afterSend) {
         Object manager = this.manager.call();
         this.sendAll.call(manager, requireUser(manager, player), List.copyOf(packets), flush, afterSend);
@@ -114,7 +117,8 @@ public final class NetworkAccess {
         return this.sendPayload != null || this.rawPayload != null;
     }
 
-    /** 发送并立即刷新自定义频道负载。缺少 CE 入口时使用等价的原版封包。 */
+    // 发送并立即刷新自定义频道负载
+    // 缺少 CE 入口时使用等价的原版封包
     public void sendCustomPayload(Player player, NamespacedKey id, byte[] bytes) {
         if (this.sendPayload != null) {
             this.sendPayload.call(requireUser(this.manager.call(), player), this.bindings.ceKey(id), bytes.clone());
@@ -126,7 +130,8 @@ public final class NetworkAccess {
         send(player, this.rawPayload.create(id, bytes.clone()), true, null);
     }
 
-    /** 回调运行在 Netty 线程。需要操作 Bukkit 世界时请转交给所属线程。 */
+    // 回调运行在 Netty 线程
+    // 需要操作 Bukkit 世界时请转交给所属线程
     public CompletableFuture<Subscription> observe(Player player, Consumer<Packet> observer) {
         Objects.requireNonNull(observer, "observer");
         return intercept(player, packet -> {
@@ -135,10 +140,8 @@ public final class NetworkAccess {
         });
     }
 
-    /**
-     * 在原生封包与游戏连接之间安装拦截器。替换后的封包须适配当前协议状态。
-     * 连接关闭时订阅自动解除。宿主停用前也应关闭仍在使用的订阅。
-     */
+    // 在原生封包与游戏连接之间安装拦截器，替换封包要符合当前协议状态
+    // 连接关闭时自动解除订阅，宿主停用前应关闭仍在使用的订阅
     public CompletableFuture<Subscription> intercept(Player player, Interceptor interceptor) {
         Objects.requireNonNull(interceptor, "interceptor");
         Channel channel = (Channel) this.channel.call(requireUser(this.manager.call(), player));

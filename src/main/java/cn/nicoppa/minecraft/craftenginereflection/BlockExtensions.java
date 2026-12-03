@@ -116,18 +116,20 @@ public final class BlockExtensions {
         }
     }
 
-    /** 在 CE 解析资源包前注册。 */
+    // 在 CE 解析资源包前注册
     public void register(NamespacedKey id, Function<Definition, BlockBehavior> behavior) {
         register(id, behavior, Map.of());
     }
 
-    /** 注册原生方块回调。缺少任一回调时，注册会在写入 CE 注册表前失败。 */
+    // 注册原生方块回调
+    // 缺少任一回调时，注册会在写入 CE 注册表前失败
     public void register(NamespacedKey id, Function<Definition, BlockBehavior> behavior,
                          Map<String, BlockCallback> callbacks) {
         register(id, behavior, callbacks, null, false, null);
     }
 
-    /** 查看当前 CE 提供的原生回调和 JVM 签名。两种物品交互通过 BlockBehavior 提供。 */
+    // 查看当前 CE 提供的原生回调和 JVM 签名
+    // 空手和持物右键统一交给 BlockBehavior.interact
     public Map<String, MethodType> callbacks() {
         Map<String, MethodType> signatures = new LinkedHashMap<>();
         this.callbacks.forEach((name, method) ->
@@ -135,18 +137,18 @@ public final class BlockExtensions {
         return Collections.unmodifiableMap(signatures);
     }
 
-    /** 当前 CE 是否提供完整的方块实体控制器入口。 */
+    // 判断当前 CE 是否能注册方块实体控制器
     public boolean supportsEntityControllers() {
         return this.entityBindings != null;
     }
 
-    /** 注册一个为每个已放置方块创建持久化控制器的行为。 */
+    // 注册一个为每个已放置方块创建持久化控制器的行为
     public void registerEntity(Plugin owner, NamespacedKey id, Function<Definition, BlockBehavior> behavior,
                                Function<Definition, BlockController> controller, boolean tick) {
         registerEntity(owner, id, behavior, Map.of(), controller, tick);
     }
 
-    /** 把原生回调与每个方块的持久化控制器关联到同一个行为。 */
+    // 把原生回调与每个方块的持久化控制器关联到同一个行为
     public void registerEntity(Plugin owner, NamespacedKey id, Function<Definition, BlockBehavior> behavior,
                                Map<String, BlockCallback> callbacks,
                                Function<Definition, BlockController> controller, boolean tick) {
@@ -158,7 +160,7 @@ public final class BlockExtensions {
         register(id, behavior, callbacks, Objects.requireNonNull(controller, "controller"), tick, fallback);
     }
 
-    /** 在已加载的区块中查找该行为的控制器。 */
+    // 在已加载的区块中查找该行为的控制器
     public @Nullable BlockController controller(Block block, NamespacedKey behaviorId) {
         EntityBindings entity = requireEntityControllers();
         Object nativeController = this.blocks.get().loadedController(block);

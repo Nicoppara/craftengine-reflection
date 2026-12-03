@@ -40,7 +40,8 @@ public final class RegistrationAccess {
         }
     }
 
-    /** 将回调适配为当前 CE 的工厂接口。回调需返回 CE 对象。 */
+    // 将回调适配为当前 CE 的工厂接口
+    // 回调需返回 CE 对象
     public void register(Kind kind, NamespacedKey id, Function<Object[], Object> factory) {
         Objects.requireNonNull(factory, "factory");
         Class<?> type = this.bindings.optionalType(kind.factory);
@@ -56,7 +57,7 @@ public final class RegistrationAccess {
                 .call(this.bindings.ceKey(id), adapter);
     }
 
-    /** 注册原地修改 Bukkit 物品堆的 CE 物品处理器。 */
+    // 注册原地修改 Bukkit 物品堆的 CE 物品处理器
     public void registerItemProcessor(NamespacedKey id, Consumer<ItemStack> processor) {
         Objects.requireNonNull(processor, "processor");
         Class<?> processorType = this.bindings.type("core.item.processor.ItemProcessor");
@@ -81,7 +82,7 @@ public final class RegistrationAccess {
         register(Kind.ITEM_PROCESSOR, id, ignored -> adapter);
     }
 
-    /** 在 CE 加载资源包前注册配置解析器。 */
+    // 在 CE 加载资源包前注册配置解析器
     public boolean registerConfigParser(InvocationHandler parser) {
         Class<?> engine = this.bindings.type("core.plugin.CraftEngine");
         Class<?> type = this.bindings.type("core.plugin.config.ConfigParser");

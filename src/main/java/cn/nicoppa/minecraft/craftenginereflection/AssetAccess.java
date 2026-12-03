@@ -55,7 +55,7 @@ public final class AssetAccess {
         return furniture == null ? null : this.bindings.key(this.furnitureId.call(furniture));
     }
 
-    /** 放置家具并返回对应的 Bukkit 基础实体。 */
+    // 放置家具并返回对应的 Bukkit 基础实体
     public @Nullable Entity placeFurniture(Location location, NamespacedKey id, String variant, boolean sound) {
         return entity(this.placeFurniture.call(location, this.bindings.ceKey(id), variant, sound));
     }
@@ -86,7 +86,8 @@ public final class AssetAccess {
         return this.modelMappings != null;
     }
 
-    /** 读取当前资源包的模型映射。该 ID 没有映射时返回 null。 */
+    // 读取当前资源包的模型映射
+    // 该 ID 没有映射时返回 null
     public @Nullable NamespacedKey mappedItemModel(NamespacedKey original) {
         if (!supportsModelMappings()) {
             throw new UnsupportedOperationException("当前 CE 不提供物品模型映射");

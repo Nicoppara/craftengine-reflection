@@ -110,7 +110,7 @@ final class Bindings {
                 try {
                     return type.getDeclaredMethod(name, parameters);
                 } catch (NoSuchMethodException ignored) {
-                    // 继续检查父类中声明的同签名方法。
+                    // 继续检查父类中声明的同签名方法
                 }
             }
             throw missingPublicMethod;

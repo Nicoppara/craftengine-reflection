@@ -1,6 +1,6 @@
 package cn.nicoppa.minecraft.craftenginereflection;
 
-/** 每个已放置的 CE 方块实体使用一个控制器实例。 */
+// 每个已放置的 CE 方块实体使用一个控制器实例
 public interface BlockController {
     default void load(BlockEntityData data) { }
 

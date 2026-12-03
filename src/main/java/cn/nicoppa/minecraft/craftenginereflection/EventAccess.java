@@ -25,19 +25,19 @@ public final class EventAccess {
                 : Bindings.optionalCall(this.cacheEvent, "registerExternalResourcePack", false, Path.class);
     }
 
-    /** 判断当前 CE 是否提供指定的 Bukkit 事件。 */
+    // 判断当前 CE 是否提供指定的 Bukkit 事件
     public boolean supports(String eventName) {
         return this.bindings.optionalType("bukkit.api.event." + eventName) != null;
     }
 
-    /** 转发 CE 重载通知，包括是否为首次加载。 */
+    // 转发 CE 重载通知，包括是否为首次加载
     public Subscription onReload(Plugin owner, Consumer<Boolean> callback) {
         Objects.requireNonNull(callback, "callback");
         return listen(owner, this.reloadEvent, EventPriority.MONITOR, false,
                 event -> callback.accept((boolean) this.isFirstReload.call(event)));
     }
 
-    /** 回调在 CE 触发 Bukkit 事件的线程运行。 */
+    // 回调在 CE 触发 Bukkit 事件的线程运行
     public Subscription on(Plugin owner, String eventName, EventPriority priority,
                            boolean ignoreCancelled, Consumer<Event> callback) {
         Class<?> event = this.bindings.optionalType("bukkit.api.event." + eventName);
@@ -47,12 +47,12 @@ public final class EventAccess {
         return listen(owner, event.asSubclass(Event.class), priority, ignoreCancelled, callback);
     }
 
-    /** 当前 CE 是否允许在资源包缓存事件中添加外部包。 */
+    // 当前 CE 是否允许在资源包缓存事件中添加外部包
     public boolean supportsExternalPackRegistration() {
         return this.registerExternalPack != null;
     }
 
-    /** 在 AsyncResourcePackCacheEvent 中注册外部资源包。 */
+    // 在 AsyncResourcePackCacheEvent 中注册外部资源包
     public void addExternalPack(Event event, Path pack) {
         if (this.registerExternalPack == null) {
             throw new UnsupportedOperationException("当前 CE 不支持外部资源包注册");
