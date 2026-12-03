@@ -130,7 +130,7 @@ if (extensions.supportsEntityControllers()) {
 }
 ```
 
-在 CE 解析资源包前注册行为，在方块配置中将注册 ID 写为 `behavior.type`。最后一个参数控制是否启用同步 tick。修改持久化数据后，在方块所属线程调用 `BlockEntityContext.markDirty()`。普通方块行为可直接使用 `register(...)`。
+在 CE 解析资源包前注册行为，在方块配置中将注册 ID 写为 `behavior.type`。最后一个参数控制是否启用同步 tick。修改持久化数据后，在方块所属线程调用 `BlockEntityContext.markDirty()`。普通方块行为可直接使用 `register(...)`。在目标方块所属线程调用 `blocks().place(...)` 和 `blocks().remove(...)`。
 
 `callbacks()` 返回当前 CE 的原生方块回调及其签名。可以在 `register` 或 `registerEntity` 中提供同一组回调，让 CE 在对应的方块线程执行。调用 `callDefault()` 会执行当前 CE 父类的默认行为。带原版继续执行入口的旧签名会在 `vanillaContinuation()` 中提供该入口。原生参数及返回值遵循当前版本的 CE 和 NMS 签名。
 

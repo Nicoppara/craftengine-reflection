@@ -16,8 +16,10 @@ public interface BlockAccess {
 
     Set<NamespacedKey> tags(NamespacedKey id);
 
+    // 在目标方块所属线程放置 CE 方块
     boolean place(Location location, NamespacedKey id, boolean playSound);
 
+    // 在目标方块所属线程移除 CE 方块
     boolean remove(Block block);
 
     // 判断该位置是否存在已加载的 CE 方块实体
