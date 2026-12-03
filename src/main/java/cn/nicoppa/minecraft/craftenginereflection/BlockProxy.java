@@ -60,13 +60,13 @@ final class BlockProxy implements BlockAccess {
                 : Bindings.virtualCall(this.world.returnType(), "ceWorld");
         Class<?> pos = bindings.type("core.world.BlockPos");
         try {
-            this.position = new Bindings.Call(CraftEngineMembers.LOOKUP.findConstructor(pos,
+            this.position = new Bindings.Call(CraftEngineMembers.bindConstructor(pos,
                     MethodType.methodType(void.class, int.class, int.class, int.class)));
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("缺少 CE BlockPos 构造器", e);
         }
         this.entityIfLoaded = Bindings.virtualCall(ceWorldType, "getBlockEntityAtIfLoaded", pos);
-        this.controller = bindController(this.entityIfLoaded.returnType());
+        this.controller = bindController(bindings, this.entityIfLoaded.returnType());
         this.markDirty = Bindings.virtualCall(ceWorldType, "blockEntityChanged", pos);
     }
 
@@ -154,12 +154,12 @@ final class BlockProxy implements BlockAccess {
         return this.position.call(block.getX(), block.getY(), block.getZ());
     }
 
-    private static @Nullable Bindings.Call bindController(Class<?> entity) {
+    private static @Nullable Bindings.Call bindController(Bindings bindings, Class<?> entity) {
         try {
-            return new Bindings.Call(CraftEngineMembers.LOOKUP.unreflectGetter(entity.getField("controller")));
+            return new Bindings.Call(bindings.members().getter(entity, "controller", entity.getField("controller").getType()));
         } catch (NoSuchFieldException e) {
             return null;
-        } catch (IllegalAccessException e) {
+        } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("无法访问 CE 方块实体控制器", e);
         }
     }

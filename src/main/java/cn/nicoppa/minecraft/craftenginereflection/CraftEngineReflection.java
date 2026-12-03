@@ -67,6 +67,10 @@ public final class CraftEngineReflection {
         return feature(RegistrationAccess.class, RegistrationAccess::new);
     }
 
+    public NetworkAccess network() {
+        return feature(NetworkAccess.class, NetworkAccess::new);
+    }
+
     public BlockExtensions blockExtensions() {
         RegistrationAccess registrations = registrations();
         return feature(BlockExtensions.class, bindings -> new BlockExtensions(bindings, this::blocks, registrations));

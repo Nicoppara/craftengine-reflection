@@ -26,6 +26,10 @@ final class Bindings {
         this.value = virtualCall(this.keyType, "value");
     }
 
+    CraftEngineMembers members() {
+        return this.members;
+    }
+
     Class<?> keyType() {
         return this.keyType;
     }
@@ -86,15 +90,30 @@ final class Bindings {
 
     static Call optionalCall(Class<?> owner, String name, boolean isStatic, Class<?>... parameters) {
         try {
-            Method method = owner.getMethod(name, parameters);
+            Method method = findMethod(owner, name, parameters);
             if (Modifier.isStatic(method.getModifiers()) != isStatic) {
                 return null;
             }
-            return new Call(CraftEngineMembers.LOOKUP.unreflect(method));
+            return new Call(CraftEngineMembers.unreflect(method));
         } catch (NoSuchMethodException e) {
             return null;
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("无法访问 CE 成员 " + owner.getName() + "." + name, e);
+        }
+    }
+
+    static Method findMethod(Class<?> owner, String name, Class<?>... parameters) throws NoSuchMethodException {
+        try {
+            return owner.getMethod(name, parameters);
+        } catch (NoSuchMethodException missingPublicMethod) {
+            for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+                try {
+                    return type.getDeclaredMethod(name, parameters);
+                } catch (NoSuchMethodException ignored) {
+                    // 继续检查父类中声明的同签名方法。
+                }
+            }
+            throw missingPublicMethod;
         }
     }
 
@@ -132,8 +151,18 @@ final class Bindings {
 
         Object call(Object... args) {
             try {
-                return (Object) this.handle.invokeExact(args);
+                return callChecked(args);
             } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("调用 CE 接口失败", e);
+            }
+        }
+
+        Object callChecked(Object... args) throws Exception {
+            try {
+                return (Object) this.handle.invokeExact(args);
+            } catch (Exception | Error e) {
                 throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("调用 CE 接口失败", e);

@@ -15,7 +15,6 @@ import org.jetbrains.annotations.Nullable;
 
 final class ItemProxy implements ItemAccess {
     private static final String CE_PACKAGE = "net.momirealms.craftengine.";
-    private static final MethodHandles.Lookup LOOKUP = MethodHandles.publicLookup();
 
     private final MethodHandle keyOf;
     private final MethodHandle byId;
@@ -41,27 +40,28 @@ final class ItemProxy implements ItemAccess {
     }
 
     static ItemProxy bind(ClassLoader loader) throws ReflectiveOperationException {
+        CraftEngineMembers members = new CraftEngineMembers(loader);
         Class<?> key = Class.forName(CE_PACKAGE + "core.util.Key", false, loader);
         Class<?> items = Class.forName(CE_PACKAGE + "bukkit.api.CraftEngineItems", false, loader);
-        MethodHandle keyOf = LOOKUP.findStatic(key, "of", MethodType.methodType(key, String.class));
+        MethodHandle keyOf = members.staticMethod(key, "of", MethodType.methodType(key, String.class));
 
-        Method byIdMethod = items.getMethod("byId", key);
+        Method byIdMethod = Bindings.findMethod(items, "byId", key);
         Class<?> definition = byIdMethod.getReturnType();
-        MethodHandle byId = LOOKUP.findStatic(items, "byId", MethodType.methodType(definition, key));
+        MethodHandle byId = members.staticMethod(items, "byId", MethodType.methodType(definition, key));
         MethodHandle build = switch (definition.getName()) {
-            case CE_PACKAGE + "core.item.CustomItem" -> LOOKUP.findVirtual(
+            case CE_PACKAGE + "core.item.CustomItem" -> members.virtualMethod(
                     definition, "buildItemStack", MethodType.methodType(Object.class, int.class));
-            case CE_PACKAGE + "bukkit.item.BukkitItemDefinition" -> bindBukkitBuild(loader, definition);
+            case CE_PACKAGE + "bukkit.item.BukkitItemDefinition" -> bindBukkitBuild(members, definition);
             default -> throw new NoSuchMethodException("CraftEngineItems.byId(Key) 返回 " + definition.getName());
         };
         return new ItemProxy(loader, items, keyOf, byId, build);
     }
 
-    private static MethodHandle bindBukkitBuild(ClassLoader loader, Class<?> definition)
+    private static MethodHandle bindBukkitBuild(CraftEngineMembers members, Class<?> definition)
             throws ReflectiveOperationException {
-        Class<?> context = Class.forName(CE_PACKAGE + "core.item.ItemBuildContext", false, loader);
-        MethodHandle empty = LOOKUP.findStatic(context, "empty", MethodType.methodType(context));
-        MethodHandle build = LOOKUP.findVirtual(definition, "buildBukkitItem",
+        Class<?> context = members.type("core.item.ItemBuildContext");
+        MethodHandle empty = members.staticMethod(context, "empty", MethodType.methodType(context));
+        MethodHandle build = members.virtualMethod(definition, "buildBukkitItem",
                 MethodType.methodType(ItemStack.class, context, int.class));
         return MethodHandles.collectArguments(build, 1, empty);
     }

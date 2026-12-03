@@ -1,22 +1,29 @@
 package cn.nicoppa.minecraft.craftenginereflection;
 
+import static org.objectweb.asm.Opcodes.AASTORE;
 import static org.objectweb.asm.Opcodes.ACC_FINAL;
 import static org.objectweb.asm.Opcodes.ACC_PRIVATE;
 import static org.objectweb.asm.Opcodes.ACC_PUBLIC;
 import static org.objectweb.asm.Opcodes.ACC_SUPER;
 import static org.objectweb.asm.Opcodes.ALOAD;
+import static org.objectweb.asm.Opcodes.ANEWARRAY;
 import static org.objectweb.asm.Opcodes.ARETURN;
 import static org.objectweb.asm.Opcodes.CHECKCAST;
+import static org.objectweb.asm.Opcodes.DUP;
 import static org.objectweb.asm.Opcodes.GETFIELD;
 import static org.objectweb.asm.Opcodes.ILOAD;
 import static org.objectweb.asm.Opcodes.INVOKESPECIAL;
+import static org.objectweb.asm.Opcodes.INVOKESTATIC;
 import static org.objectweb.asm.Opcodes.INVOKEVIRTUAL;
 import static org.objectweb.asm.Opcodes.IRETURN;
+import static org.objectweb.asm.Opcodes.POP;
 import static org.objectweb.asm.Opcodes.PUTFIELD;
 import static org.objectweb.asm.Opcodes.RETURN;
+import static org.objectweb.asm.Opcodes.SIPUSH;
 import static org.objectweb.asm.Opcodes.V17;
 
 import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,7 +60,8 @@ final class AdapterSubclass {
         code.visitMethodInsn(INVOKESPECIAL, this.parent, "<init>",
                 Type.getMethodDescriptor(Type.VOID_TYPE, parentArgs), false);
         code.visitVarInsn(ALOAD, 0);
-        code.visitVarInsn(ALOAD, parentArgs.length + 1);
+        int bridgeSlot = 1 + Arrays.stream(parentArgs).mapToInt(Type::getSize).sum();
+        code.visitVarInsn(ALOAD, bridgeSlot);
         code.visitFieldInsn(PUTFIELD, this.name, BRIDGE_FIELD, Type.getDescriptor(this.bridgeType));
         code.visitInsn(RETURN);
         end(code);
@@ -92,6 +100,62 @@ final class AdapterSubclass {
         }
         code.visitInsn(result.getOpcode(IRETURN));
         end(code);
+    }
+
+    void nativeCallback(Method target, String superMethod) {
+        Type[] args = Type.getArgumentTypes(target);
+        Type result = Type.getReturnType(target);
+        String descriptor = Type.getMethodDescriptor(target);
+        MethodVisitor parentCall = method(superMethod, descriptor);
+        parentCall.visitVarInsn(ALOAD, 0);
+        loadArgs(parentCall, args);
+        parentCall.visitMethodInsn(INVOKESPECIAL, this.parent, target.getName(), descriptor, false);
+        parentCall.visitInsn(result.getOpcode(IRETURN));
+        end(parentCall);
+
+        MethodVisitor code = method(target.getName(), descriptor);
+        loadBridge(code);
+        code.visitLdcInsn(target.getName());
+        code.visitVarInsn(ALOAD, 0);
+        code.visitIntInsn(SIPUSH, args.length);
+        code.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+        int slot = 1;
+        for (int i = 0; i < args.length; i++) {
+            Type arg = args[i];
+            code.visitInsn(DUP);
+            code.visitIntInsn(SIPUSH, i);
+            code.visitVarInsn(arg.getOpcode(ILOAD), slot);
+            if (primitive(arg)) {
+                String wrapper = wrapper(target.getParameterTypes()[i]);
+                code.visitMethodInsn(INVOKESTATIC, wrapper, "valueOf",
+                        "(" + arg.getDescriptor() + ")L" + wrapper + ";", false);
+            }
+            code.visitInsn(AASTORE);
+            slot += arg.getSize();
+        }
+        code.visitMethodInsn(INVOKEVIRTUAL, Type.getInternalName(this.bridgeType), "nativeCallback",
+                "(Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", false);
+        if (result.equals(Type.VOID_TYPE)) {
+            code.visitInsn(POP);
+        } else if (primitive(result)) {
+            Class<?> returnType = target.getReturnType();
+            String wrapper = wrapper(returnType);
+            code.visitTypeInsn(CHECKCAST, wrapper);
+            code.visitMethodInsn(INVOKEVIRTUAL, wrapper, returnType.getName() + "Value",
+                    "()" + result.getDescriptor(), false);
+        } else {
+            code.visitTypeInsn(CHECKCAST, result.getInternalName());
+        }
+        code.visitInsn(result.getOpcode(IRETURN));
+        end(code);
+    }
+
+    private static boolean primitive(Type type) {
+        return type.getSort() >= Type.BOOLEAN && type.getSort() <= Type.DOUBLE;
+    }
+
+    private static String wrapper(Class<?> primitive) {
+        return Type.getInternalName(MethodType.methodType(primitive).wrap().returnType());
     }
 
     Class<?> define() throws IllegalAccessException {

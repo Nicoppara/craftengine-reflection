@@ -20,7 +20,7 @@ tasks {
 }
 ```
 
-使用 JDK 25 构建，产物面向 Java 17。上面的打包配置适用于使用 Shadow 的宿主插件。
+使用 JDK 21 构建，产物面向 Java 17。目标服务端从 Minecraft 1.21.11 起。1.21.11 使用 Java 21，26.1 及以上使用 Java 25。[Paper Java 版本要求](https://docs.papermc.io/paper/getting-started/)
 
 ## 使用示例
 
@@ -67,7 +67,8 @@ NamespacedKey id = items.id(item);
 
 绑定依据是服务器上实际加载的 CE JAR。能用原生方法时直接绑定。类名或入口变化时，尝试有相同语义的候选。可选能力可先通过 `supports…()` 查询。未支持的操作会明确抛出 `UnsupportedOperationException`。
 
-同一个测试插件已在 CE 免费版 0.0.67、26.5、26.11、26.10 快照以及付费版 26.11 快照上验证。
+同一个测试插件已在 Paper 1.21.11 验证 CE 免费版 0.0.67、26.5、26.11、开发版 26.10 快照及付费版 26.11 快照。
+CE 26.11 另在 Folia 1.21.11 和 26.3 验证分区线程上的方块交互和封包路径，在 Paper 26.3 验证图形客户端的实际鼠标右键。
 
 > 目标方法示例
 >
@@ -130,3 +131,29 @@ if (extensions.supportsEntityControllers()) {
 ```
 
 在 CE 解析资源包前注册行为，在方块配置中将注册 ID 写为 `behavior.type`。最后一个参数控制是否启用同步 tick。修改持久化数据后，在方块所属线程调用 `BlockEntityContext.markDirty()`。普通方块行为可直接使用 `register(...)`。
+
+`callbacks()` 返回当前 CE 的原生方块回调及其签名。可以在 `register` 或 `registerEntity` 中提供同一组回调，让 CE 在对应的方块线程执行。调用 `callDefault()` 会执行当前 CE 父类的默认行为。带原版继续执行入口的旧签名会在 `vanillaContinuation()` 中提供该入口。原生参数及返回值遵循当前版本的 CE 和 NMS 签名。
+
+```java
+import cn.nicoppa.minecraft.craftenginereflection.BlockBehavior;
+import cn.nicoppa.minecraft.craftenginereflection.BlockCallback;
+import java.util.Map;
+
+if (extensions.callbacks().containsKey("onPlace")) {
+    var placementId = new NamespacedKey("my_pack", "placement");
+    extensions.register(placementId, definition -> new BlockBehavior() {},
+            Map.of("onPlace", BlockCallback.Context::callDefault));
+}
+```
+
+`network()` 提供协议查询、发送、批量发送、自定义负载和双向封包拦截。拦截回调运行在连接的 Netty 线程，世界操作需要调度到所属线程。封包参数使用当前服务端的原生对象，可通过 `members()` 按签名绑定。在宿主停用前关闭订阅。
+
+```java
+var network = reflection.network();
+var protocol = network.protocol(player);
+var pendingSubscription = network.observe(player, packet ->
+        plugin.getLogger().fine(packet.direction() + " " + packet.handle().getClass().getSimpleName()));
+
+// 在宿主插件的停用逻辑中执行
+pendingSubscription.thenAccept(subscription -> subscription.close());
+```

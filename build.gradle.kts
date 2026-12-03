@@ -14,13 +14,14 @@ repositories {
 }
 
 java {
-    toolchain.languageVersion.set(JavaLanguageVersion.of(25))
+    toolchain.languageVersion.set(JavaLanguageVersion.of(21))
     withSourcesJar()
 }
 
 dependencies {
     implementation("org.ow2.asm:asm:9.9.1")
-    compileOnly("io.papermc.paper:paper-api:26.3.build.41-alpha")
+    compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    compileOnly("io.netty:netty-transport:4.2.7.Final")
     compileOnly("org.jetbrains:annotations:26.1.0")
 }
 
@@ -36,7 +37,7 @@ val smokeTest = providers.gradleProperty("smokeFixture").orNull?.let { directory
 
 for (sourceSet in listOfNotNull(sourceSets.main.get(), smokeTest)) {
     configurations[sourceSet.compileClasspathConfigurationName].attributes {
-        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
     }
 }
 

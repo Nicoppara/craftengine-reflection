@@ -2,6 +2,8 @@ package cn.nicoppa.minecraft.craftenginereflection;
 
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -9,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
@@ -44,6 +47,8 @@ public final class BlockExtensions {
     private final Bindings.Call contextPlayer;
     private final Bindings.Call platformPlayer;
     private final Bindings.Call contextHand;
+    private final Bindings.Call contextItem;
+    private final Bindings.Call itemEmpty;
     private final Bindings.Call contextFace;
     private final Bindings.Call secondaryUse;
     private final Bindings.Call posX;
@@ -54,7 +59,8 @@ public final class BlockExtensions {
     private final Method useWithoutItem;
     private final Map<Plugin, ChunkCallbacks> fallbacks = new ConcurrentHashMap<>();
     private final Map<BlockBehavior.Result, Object> nativeResults = new EnumMap<>(BlockBehavior.Result.class);
-    private final Bindings.Call behaviorConstructor;
+    private final Map<String, Method> callbacks;
+    private final BehaviorAdapter behaviorAdapter;
     private final @Nullable EntityBindings entityBindings;
     private final @Nullable Bindings.MissingMember missingEntityMember;
 
@@ -77,6 +83,8 @@ public final class BlockExtensions {
         this.contextPlayer = Bindings.virtualCall(context, "getPlayer");
         this.platformPlayer = Bindings.virtualCall(this.contextPlayer.returnType(), "platformPlayer");
         this.contextHand = Bindings.virtualCall(context, "getHand");
+        this.contextItem = Bindings.virtualCall(context, "getItem");
+        this.itemEmpty = Bindings.virtualCall(this.contextItem.returnType(), "isEmpty");
         this.contextFace = Bindings.virtualCall(context, "getClickedFace");
         this.secondaryUse = Bindings.virtualCall(context, "isSecondaryUseActive");
         this.posX = Bindings.virtualCall(this.posType, "x");
@@ -89,7 +97,8 @@ public final class BlockExtensions {
         for (BlockBehavior.Result result : BlockBehavior.Result.values()) {
             this.nativeResults.put(result, resultByName.call(result.name()));
         }
-        this.behaviorConstructor = generateBehavior(null);
+        this.callbacks = discoverCallbacks(bindings.type("core.block.behavior.BlockBehavior"));
+        this.behaviorAdapter = generateBehavior(null, Set.of());
         EntityBindings available = null;
         Bindings.MissingMember missing = null;
         try {
@@ -109,7 +118,21 @@ public final class BlockExtensions {
 
     /** 在 CE 解析资源包前注册。 */
     public void register(NamespacedKey id, Function<Definition, BlockBehavior> behavior) {
-        register(id, behavior, null, false, null);
+        register(id, behavior, Map.of());
+    }
+
+    /** 注册原生方块回调。缺少任一回调时，注册会在写入 CE 注册表前失败。 */
+    public void register(NamespacedKey id, Function<Definition, BlockBehavior> behavior,
+                         Map<String, BlockCallback> callbacks) {
+        register(id, behavior, callbacks, null, false, null);
+    }
+
+    /** 查看当前 CE 提供的原生回调和 JVM 签名。两种物品交互通过 BlockBehavior 提供。 */
+    public Map<String, MethodType> callbacks() {
+        Map<String, MethodType> signatures = new LinkedHashMap<>();
+        this.callbacks.forEach((name, method) ->
+                signatures.put(name, MethodType.methodType(method.getReturnType(), method.getParameterTypes())));
+        return Collections.unmodifiableMap(signatures);
     }
 
     /** 当前 CE 是否提供完整的方块实体控制器入口。 */
@@ -120,12 +143,19 @@ public final class BlockExtensions {
     /** 注册一个为每个已放置方块创建持久化控制器的行为。 */
     public void registerEntity(Plugin owner, NamespacedKey id, Function<Definition, BlockBehavior> behavior,
                                Function<Definition, BlockController> controller, boolean tick) {
+        registerEntity(owner, id, behavior, Map.of(), controller, tick);
+    }
+
+    /** 把原生回调与每个方块的持久化控制器关联到同一个行为。 */
+    public void registerEntity(Plugin owner, NamespacedKey id, Function<Definition, BlockBehavior> behavior,
+                               Map<String, BlockCallback> callbacks,
+                               Function<Definition, BlockController> controller, boolean tick) {
         Objects.requireNonNull(owner, "owner");
         EntityBindings entity = requireEntityControllers();
         ChunkCallbacks fallback = !entity.legacy && entity.nativeUnload == null
                 ? this.fallbacks.computeIfAbsent(owner, ChunkCallbacks::new)
                 : null;
-        register(id, behavior, Objects.requireNonNull(controller, "controller"), tick, fallback);
+        register(id, behavior, callbacks, Objects.requireNonNull(controller, "controller"), tick, fallback);
     }
 
     /** 在已加载的区块中查找该行为的控制器。 */
@@ -150,20 +180,25 @@ public final class BlockExtensions {
     }
 
     private void register(NamespacedKey id, Function<Definition, BlockBehavior> behavior,
+                          Map<String, BlockCallback> callbacks,
                           @Nullable Function<Definition, BlockController> controller, boolean tick,
                           @Nullable ChunkCallbacks fallback) {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(behavior, "behavior");
         EntityBindings entity = controller == null ? null : requireEntityControllers();
+        Map<String, BlockCallback> handlers = Map.copyOf(callbacks);
+        BehaviorAdapter adapter = handlers.isEmpty()
+                ? (entity == null ? this.behaviorAdapter : entity.behaviorAdapter)
+                : generateBehavior(entity, handlers.keySet());
         Object type = entity == null || entity.registerLegacyType == null ? null
                 : entity.registerLegacyType.call(this.bindings.ceKey(id));
         this.registrations.register(RegistrationAccess.Kind.BLOCK_BEHAVIOR, id, args -> {
             Definition definition = definition(args[0], args[1]);
             Supplier<BlockController> create = controller == null ? null : () -> controller.apply(definition);
-            BehaviorBridge bridge = new BehaviorBridge(id, Objects.requireNonNull(behavior.apply(definition)), create,
-                    type, tick, fallback, entity);
-            Bindings.Call constructor = entity == null ? this.behaviorConstructor : entity.behaviorConstructor;
-            return constructor.call(args[0], bridge);
+            BehaviorBridge bridge = new BehaviorBridge(id, definition,
+                    Objects.requireNonNull(behavior.apply(definition)), create, type, tick, fallback, entity,
+                    handlers, adapter.defaults());
+            return adapter.constructor().call(args[0], bridge);
         });
     }
 
@@ -174,7 +209,36 @@ public final class BlockExtensions {
         return new Definition(this.bindings.key(this.definitionId.call(block)), map);
     }
 
-    private Bindings.Call generateBehavior(@Nullable EntityBindings entity) {
+    private Map<String, Method> discoverCallbacks(Class<?> behavior) {
+        Set<String> helpers = Set.of("block", "getAs", "getEntityBehavior", "getFirst", "let",
+                "useOnBlock", "useWithoutItem");
+        Map<String, Method> methods = new LinkedHashMap<>();
+        for (Method declaration : behavior.getDeclaredMethods()) {
+            int modifiers = declaration.getModifiers();
+            if (!Modifier.isPublic(modifiers) || Modifier.isStatic(modifiers) || declaration.isSynthetic()
+                    || helpers.contains(declaration.getName())) {
+                continue;
+            }
+            Method target = method(this.nativeBehavior, declaration.getName(), declaration.getParameterTypes());
+            if (Modifier.isAbstract(target.getModifiers()) || Modifier.isFinal(target.getModifiers())) {
+                continue;
+            }
+            if (methods.putIfAbsent(target.getName(), target) != null) {
+                throw new IllegalStateException("CE 方块回调存在多个签名 " + target.getName());
+            }
+        }
+        return Collections.unmodifiableMap(methods);
+    }
+
+    private record BehaviorAdapter(Bindings.Call constructor, Map<String, Bindings.Call> defaults) {
+    }
+
+    private BehaviorAdapter generateBehavior(@Nullable EntityBindings entity, Set<String> requested) {
+        for (String name : requested) {
+            if (!this.callbacks.containsKey(name)) {
+                throw new UnsupportedOperationException("当前 CE 缺少方块回调 " + name);
+            }
+        }
         AdapterSubclass code = entity == null
                 ? new AdapterSubclass(this.nativeBehavior, BehaviorBridge.class)
                 : new AdapterSubclass(this.nativeBehavior, BehaviorBridge.class, entity.behavior);
@@ -193,7 +257,18 @@ public final class BlockExtensions {
                         "modernController", false);
                 code.delegate(method(entity.behavior, "initControllerId", int.class), "initControllerId", false);
             }
-            return constructor(code.define(), this.definitionType, BehaviorBridge.class);
+            Map<String, String> superMethods = new LinkedHashMap<>();
+            for (String name : requested) {
+                String superMethod = "ceReflectionSuper$" + superMethods.size();
+                code.nativeCallback(this.callbacks.get(name), superMethod);
+                superMethods.put(name, superMethod);
+            }
+            Class<?> generated = code.define();
+            Map<String, Bindings.Call> defaults = new LinkedHashMap<>();
+            superMethods.forEach((name, superMethod) -> defaults.put(name,
+                    Bindings.virtualCall(generated, superMethod, this.callbacks.get(name).getParameterTypes())));
+            return new BehaviorAdapter(constructor(generated, this.definitionType, BehaviorBridge.class),
+                    Map.copyOf(defaults));
         } catch (ReflectiveOperationException | LinkageError e) {
             throw new IllegalStateException("无法生成 CE 方块行为适配类", e);
         }
@@ -284,11 +359,11 @@ public final class BlockExtensions {
 
     private static Bindings.Call constructor(Class<?> type, Class<?>... args) {
         try {
-            return new Bindings.Call(CraftEngineMembers.LOOKUP.findConstructor(type,
+            return new Bindings.Call(CraftEngineMembers.bindConstructor(type,
                     MethodType.methodType(void.class, args)));
         } catch (NoSuchMethodException e) {
             throw new Bindings.MissingMember("缺少 CE 构造器 " + type.getName(), e);
-        } catch (IllegalAccessException e) {
+        } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("无法访问 CE 构造器 " + type.getName(), e);
         }
     }
@@ -342,7 +417,7 @@ public final class BlockExtensions {
         private final Bindings.Call writeTag = Bindings.virtualCall(this.tagType, "put", String.class,
                 bindings.type("libraries.nbt.Tag"));
         private final StateTag.Access tagAccess = new StateTag.Access(this.tagType);
-        private final Bindings.Call behaviorConstructor;
+        private final BehaviorAdapter behaviorAdapter;
         private final Bindings.Call entityConstructor;
 
         EntityBindings(Class<?> behavior, boolean legacy) {
@@ -356,7 +431,7 @@ public final class BlockExtensions {
                     Class.class, Consumer.class);
             this.registerLegacyType = legacy ? Bindings.staticCall(bindings.type("core.block.entity.BlockEntityTypes"),
                     "register", bindings.keyType()) : null;
-            this.behaviorConstructor = generateBehavior(this);
+            this.behaviorAdapter = generateBehavior(this, Set.of());
             this.entityConstructor = generateController(this);
         }
     }
@@ -367,6 +442,9 @@ public final class BlockExtensions {
 
     final class BehaviorBridge {
         private final NamespacedKey id;
+        private final Definition definition;
+        private final Map<String, BlockCallback> handlers;
+        private final Map<String, Bindings.Call> defaults;
         private final BlockBehavior behavior;
         private final Supplier<BlockController> controller;
         private final Object type;
@@ -374,15 +452,38 @@ public final class BlockExtensions {
         private final ChunkCallbacks fallback;
         private final EntityBindings entityBindings;
 
-        BehaviorBridge(NamespacedKey id, BlockBehavior behavior, @Nullable Supplier<BlockController> controller,
-                       Object type, boolean tick, @Nullable ChunkCallbacks fallback, @Nullable EntityBindings entityBindings) {
+        BehaviorBridge(NamespacedKey id, Definition definition, BlockBehavior behavior,
+                       @Nullable Supplier<BlockController> controller, Object type, boolean tick,
+                       @Nullable ChunkCallbacks fallback, @Nullable EntityBindings entityBindings,
+                       Map<String, BlockCallback> handlers, Map<String, Bindings.Call> defaults) {
             this.id = id;
+            this.definition = definition;
+            this.handlers = handlers;
+            this.defaults = defaults;
             this.behavior = behavior;
             this.controller = controller;
             this.type = type;
             this.ticker = tick ? ticker(entityBindings.tickerType) : null;
             this.fallback = fallback;
             this.entityBindings = entityBindings;
+        }
+
+        public Object nativeCallback(String name, Object receiver, Object[] arguments) throws Exception {
+            Method method = callbacks.get(name);
+            Class<?>[] parameters = method.getParameterTypes();
+            boolean nativeHook = parameters.length >= 2 && parameters[0] == Object.class
+                    && parameters[1] == Object[].class
+                    && (parameters.length == 2 || (parameters.length == 3 && parameters[2] == Callable.class));
+            Object nativeBlock = nativeHook ? arguments[0] : null;
+            Object[] callbackArgs = nativeHook ? (Object[]) arguments[1] : arguments;
+            Callable<?> vanilla = nativeHook && parameters.length == 3 ? (Callable<?>) arguments[2] : null;
+            return this.handlers.get(name).invoke(new BlockCallback.Context(this.definition, name, nativeBlock,
+                    callbackArgs, vanilla, () -> {
+                        Object[] invocation = Arrays.copyOf(arguments, arguments.length + 1);
+                        System.arraycopy(arguments, 0, invocation, 1, arguments.length);
+                        invocation[0] = receiver;
+                        return this.defaults.get(name).callChecked(invocation);
+                    }));
         }
 
         public Object useWithItem(Object context, Object state) {
@@ -393,16 +494,19 @@ public final class BlockExtensions {
             return interact(context, true);
         }
 
-        private Object interact(Object context, boolean emptyHand) {
+        private Object interact(Object context, boolean withoutItemCallback) {
             World world = (World) platformWorld.call(contextWorld.call(context));
             Object pos = contextPos.call(context);
             Block block = world.getBlockAt((int) posX.call(pos), (int) posY.call(pos), (int) posZ.call(pos));
-            Object player = contextPlayer.call(context);
+            Object cePlayer = contextPlayer.call(context);
+            Player player = cePlayer == null ? null : (Player) platformPlayer.call(cePlayer);
             EquipmentSlot hand = ((Enum<?>) contextHand.call(context)).name().equals("OFF_HAND")
                     ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
             BlockFace face = BlockFace.valueOf(((Enum<?>) contextFace.call(context)).name());
-            BlockBehavior.Interaction interaction = new BlockBehavior.Interaction(block,
-                    player == null ? null : (Player) platformPlayer.call(player), hand, face, emptyHand,
+            Object item = contextItem.call(context);
+            boolean emptyHand = item != null ? (boolean) itemEmpty.call(item)
+                    : player != null ? player.getInventory().getItem(hand).isEmpty() : withoutItemCallback;
+            BlockBehavior.Interaction interaction = new BlockBehavior.Interaction(block, player, hand, face, emptyHand,
                     (boolean) secondaryUse.call(context), this.controller == null ? null : controller(block, this.id));
             return nativeResults.get(Objects.requireNonNull(this.behavior.interact(interaction), "interaction result"));
         }
