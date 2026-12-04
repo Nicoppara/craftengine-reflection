@@ -7,37 +7,39 @@ import java.util.function.Function;
 import org.bukkit.plugin.Plugin;
 
 public final class CraftEngineReflection {
-    private final ItemAccess items;
+    private final String version;
     private final CraftEngineMembers members;
     private final Bindings bindings;
     private final ConcurrentMap<Class<?>, Object> features = new ConcurrentHashMap<>();
 
-    private CraftEngineReflection(ClassLoader loader, ItemAccess items) {
-        this.items = items;
+    private CraftEngineReflection(ClassLoader loader, String version) {
+        this.version = version;
         this.members = new CraftEngineMembers(loader);
         this.bindings = new Bindings(this.members);
     }
 
     // 使用服务端加载的 CE 插件绑定 API，宿主需要声明对 CraftEngine 的插件依赖
     // 插件名称与 CraftEngine 不符时抛出 IllegalArgumentException
-    // 物品构建接口无法绑定时抛出 IllegalStateException
     public static CraftEngineReflection connect(Plugin craftEngine) {
         Objects.requireNonNull(craftEngine, "craftEngine");
         if (!"CraftEngine".equals(craftEngine.getName())) {
             throw new IllegalArgumentException("需要传入 CraftEngine 插件实例");
         }
 
-        try {
-            ClassLoader loader = craftEngine.getClass().getClassLoader();
-            return new CraftEngineReflection(loader, ItemProxy.bind(loader));
-        } catch (ReflectiveOperationException | IllegalStateException | LinkageError e) {
-            throw new IllegalStateException("无法绑定 CE " + craftEngine.getDescription().getVersion()
-                    + " 的物品构建接口: " + e.getMessage(), e);
-        }
+        return new CraftEngineReflection(craftEngine.getClass().getClassLoader(),
+                craftEngine.getDescription().getVersion());
     }
 
+    // 首次调用时绑定物品接口，绑定失败时抛出 IllegalStateException
     public ItemAccess items() {
-        return this.items;
+        return feature(ItemAccess.class, bindings -> {
+            try {
+                return ItemProxy.bind(bindings);
+            } catch (ReflectiveOperationException | IllegalStateException | LinkageError e) {
+                throw new IllegalStateException("无法绑定 CE " + this.version
+                        + " 的物品接口，原因是 " + e.getMessage(), e);
+            }
+        });
     }
 
     public CraftEngineMembers members() {

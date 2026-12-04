@@ -14,9 +14,6 @@ import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 final class ItemProxy implements ItemAccess {
-    private static final String CE_PACKAGE = "net.momirealms.craftengine.";
-
-    private final MethodHandle keyOf;
     private final MethodHandle byId;
     private final MethodHandle build;
     private final Bindings bindings;
@@ -26,11 +23,10 @@ final class ItemProxy implements ItemAccess {
     private final Bindings.Call itemIdsByTag;
     private final Bindings.Call uniqueKey;
 
-    private ItemProxy(ClassLoader loader, Class<?> items, MethodHandle keyOf, MethodHandle byId, MethodHandle build) {
-        this.keyOf = keyOf.asType(MethodType.methodType(Object.class, String.class));
+    private ItemProxy(Bindings bindings, Class<?> items, MethodHandle byId, MethodHandle build) {
         this.byId = byId.asType(MethodType.methodType(Object.class, Object.class));
         this.build = build.asType(MethodType.methodType(ItemStack.class, Object.class, int.class));
-        this.bindings = new Bindings(new CraftEngineMembers(loader));
+        this.bindings = bindings;
         this.customId = Bindings.staticCall(items, "getCustomItemId", ItemStack.class);
         this.loadedItems = Bindings.staticCall(items, "loadedItems");
         Class<?> manager = this.bindings.type("bukkit.item.BukkitItemManager");
@@ -39,22 +35,21 @@ final class ItemProxy implements ItemAccess {
         this.uniqueKey = Bindings.virtualCall(this.bindings.type("core.util.UniqueKey"), "key");
     }
 
-    static ItemProxy bind(ClassLoader loader) throws ReflectiveOperationException {
-        CraftEngineMembers members = new CraftEngineMembers(loader);
-        Class<?> key = Class.forName(CE_PACKAGE + "core.util.Key", false, loader);
-        Class<?> items = Class.forName(CE_PACKAGE + "bukkit.api.CraftEngineItems", false, loader);
-        MethodHandle keyOf = members.staticMethod(key, "of", MethodType.methodType(key, String.class));
+    static ItemProxy bind(Bindings bindings) throws ReflectiveOperationException {
+        CraftEngineMembers members = bindings.members();
+        Class<?> key = bindings.keyType();
+        Class<?> items = members.type("bukkit.api.CraftEngineItems");
 
         Method byIdMethod = Bindings.findMethod(items, "byId", key);
         Class<?> definition = byIdMethod.getReturnType();
         MethodHandle byId = members.staticMethod(items, "byId", MethodType.methodType(definition, key));
         MethodHandle build = switch (definition.getName()) {
-            case CE_PACKAGE + "core.item.CustomItem" -> members.virtualMethod(
+            case CraftEngineMembers.ROOT + "core.item.CustomItem" -> members.virtualMethod(
                     definition, "buildItemStack", MethodType.methodType(Object.class, int.class));
-            case CE_PACKAGE + "bukkit.item.BukkitItemDefinition" -> bindBukkitBuild(members, definition);
+            case CraftEngineMembers.ROOT + "bukkit.item.BukkitItemDefinition" -> bindBukkitBuild(members, definition);
             default -> throw new NoSuchMethodException("CraftEngineItems.byId(Key) 返回 " + definition.getName());
         };
-        return new ItemProxy(loader, items, keyOf, byId, build);
+        return new ItemProxy(bindings, items, byId, build);
     }
 
     private static MethodHandle bindBukkitBuild(CraftEngineMembers members, Class<?> definition)
@@ -74,7 +69,7 @@ final class ItemProxy implements ItemAccess {
         }
 
         try {
-            Object key = (Object) this.keyOf.invokeExact(id.toString());
+            Object key = this.bindings.ceKey(id);
             Object definition = (Object) this.byId.invokeExact(key);
             return definition == null ? null : (ItemStack) this.build.invokeExact(definition, amount);
         } catch (RuntimeException | Error e) {

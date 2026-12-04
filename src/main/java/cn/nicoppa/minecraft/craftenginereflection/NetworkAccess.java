@@ -33,8 +33,7 @@ public final class NetworkAccess {
     private final Bindings.Call encoderState;
     private final Bindings.Call send;
     private final Bindings.Call sendAll;
-    private final @Nullable Bindings.Call sendPayload;
-    private final @Nullable RawPayload rawPayload;
+    private volatile @Nullable PayloadAccess payload;
 
     NetworkAccess(Bindings bindings) {
         this.bindings = bindings;
@@ -50,8 +49,6 @@ public final class NetworkAccess {
         this.encoderState = Bindings.virtualCall(userType, "encoderState");
         this.send = Bindings.virtualCall(owner, "sendPacket", userType, Object.class, boolean.class, Runnable.class);
         this.sendAll = Bindings.virtualCall(owner, "sendPackets", userType, List.class, boolean.class, Runnable.class);
-        this.sendPayload = Bindings.optionalCall(userType, "sendCustomPayload", false, bindings.keyType(), byte[].class);
-        this.rawPayload = this.sendPayload == null ? RawPayload.bind(bindings.members()) : null;
     }
 
     public record Protocol(int id, String name, String incomingState, String outgoingState) {
@@ -113,21 +110,41 @@ public final class NetworkAccess {
         this.sendAll.call(manager, requireUser(manager, player), List.copyOf(packets), flush, afterSend);
     }
 
+    // 缺少发送入口时返回 false，访问失败时保留绑定异常
     public boolean supportsCustomPayload() {
-        return this.sendPayload != null || this.rawPayload != null;
+        PayloadAccess access = payloadAccess();
+        return access.nativeSend() != null || access.raw() != null;
     }
 
     // 发送并立即刷新自定义频道负载
     // 缺少 CE 入口时使用等价的原版封包
     public void sendCustomPayload(Player player, NamespacedKey id, byte[] bytes) {
-        if (this.sendPayload != null) {
-            this.sendPayload.call(requireUser(this.manager.call(), player), this.bindings.ceKey(id), bytes.clone());
+        PayloadAccess access = payloadAccess();
+        if (access.nativeSend() != null) {
+            access.nativeSend().call(requireUser(this.manager.call(), player), this.bindings.ceKey(id), bytes.clone());
             return;
         }
-        if (this.rawPayload == null) {
+        if (access.raw() == null) {
             throw new UnsupportedOperationException("当前 CE 和服务端缺少自定义负载发送入口");
         }
-        send(player, this.rawPayload.create(id, bytes.clone()), true, null);
+        send(player, access.raw().create(id, bytes.clone()), true, null);
+    }
+
+    private PayloadAccess payloadAccess() {
+        PayloadAccess access = this.payload;
+        if (access != null) {
+            return access;
+        }
+        synchronized (this) {
+            if (this.payload == null) {
+                Class<?> userType = this.bindings.type("core.plugin.network.NetWorkUser");
+                Bindings.Call nativeSend = Bindings.optionalCall(userType, "sendCustomPayload", false,
+                        this.bindings.keyType(), byte[].class);
+                RawPayload raw = nativeSend == null ? RawPayload.bind(this.bindings.members()) : null;
+                this.payload = new PayloadAccess(nativeSend, raw);
+            }
+            return this.payload;
+        }
     }
 
     // 回调运行在 Netty 线程
@@ -191,6 +208,9 @@ public final class NetworkAccess {
         if (pipeline.context(handler) != null) {
             pipeline.remove(handler);
         }
+    }
+
+    private record PayloadAccess(@Nullable Bindings.Call nativeSend, @Nullable RawPayload raw) {
     }
 
     private record RawPayload(Bindings.Call identifier, Bindings.Call data, Bindings.Call packet) {
